@@ -9,7 +9,7 @@
 
   주소 뒤에 붙이는 설정값 (? 다음에 &로 이어 붙임):
     view=clock   → 시계만
-    view=weather → 날씨만
+    view=weather → 날씨만 (이번 주 일요일~토요일 7일 표시)
     (없으면 시계 + 날씨 둘 다)
     lat=37.5665&lon=126.978&name=서울  → 날씨 지역 (기본: 서울)
     theme=light | dark                → 색상 (기본: 기기 설정 따라감)
@@ -77,9 +77,22 @@
     display: flex; gap: 6px; margin-top: 14px; padding-top: 12px;
     border-top: 1px solid var(--line);
   }
-  .day { width: 64px; font-size: 12px; color: var(--sub); }
+  .day {
+    width: 58px; padding: 6px 0; border-radius: 8px;
+    font-size: 12px; color: var(--sub);
+  }
   .day .di { font-size: 20px; margin: 4px 0; }
-  .day .dt { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .day .dt { color: var(--fg); font-variant-numeric: tabular-nums; font-size: 11px; }
+  .day .dn { color: var(--sub); font-variant-numeric: tabular-nums; font-size: 11px; }
+  .day.past { opacity: 0.45; }
+  .day.today { background: var(--line); color: var(--fg); font-weight: 600; }
+  .day.sun > div:first-child { color: #e03e3e; }
+  .day.sat > div:first-child { color: #2f80ed; }
+  @media (max-width: 460px) {
+    .days { gap: 2px; }
+    .day { width: 44px; }
+    .day .dt, .day .dn { font-size: 10px; }
+  }
   .err { font-size: 13px; color: var(--sub); }
 </style>
 </head>
@@ -156,12 +169,16 @@
     place.textContent = name;
     place.hidden = !name;
 
+    function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+
     function load() {
+      // 이번 주 일요일 ~ 토요일: 지난 날은 past_days, 남은 날은 forecast_days로 받음
+      var dow = new Date().getDay();          // 0=일 … 6=토
       var url = "https://api.open-meteo.com/v1/forecast" +
         "?latitude=" + lat + "&longitude=" + lon +
         "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day" +
         "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
-        "&timezone=auto&forecast_days=4";
+        "&timezone=auto&past_days=" + dow + "&forecast_days=" + (7 - dow);
       fetch(url)
         .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(render)
@@ -173,26 +190,34 @@
 
     function render(data) {
       var c = data.current, d = data.daily;
+      var today = ymd(new Date());
+      var ti = d.time.indexOf(today);
+      if (ti < 0) ti = 0;
       var w = wmo(c.weather_code);
       document.getElementById("wicon").textContent = c.is_day ? w[1] : w[2];
       document.getElementById("wtemp").textContent = Math.round(c.temperature_2m) + "°";
       document.getElementById("wdesc").textContent = w[0];
       document.getElementById("wmeta").textContent =
-        "최고 " + Math.round(d.temperature_2m_max[0]) + "° · 최저 " +
-        Math.round(d.temperature_2m_min[0]) + "° · 체감 " +
+        "최고 " + Math.round(d.temperature_2m_max[ti]) + "° · 최저 " +
+        Math.round(d.temperature_2m_min[ti]) + "° · 체감 " +
         Math.round(c.apparent_temperature) + "° · 습도 " + c.relative_humidity_2m + "%";
 
       var days = document.getElementById("wdays");
       days.innerHTML = "";
-      for (var i = 1; i < d.time.length; i++) {
+      for (var i = 0; i < d.time.length; i++) {
         var p = d.time[i].split("-");
         var day = new Date(+p[0], +p[1] - 1, +p[2]);
         var el = document.createElement("div");
-        el.className = "day";
-        el.innerHTML = "<div>" + WEEK[day.getDay()] + "</div>" +
+        var cls = "day";
+        if (d.time[i] === today) cls += " today";
+        else if (d.time[i] < today) cls += " past";
+        if (day.getDay() === 0) cls += " sun";
+        if (day.getDay() === 6) cls += " sat";
+        el.className = cls;
+        el.innerHTML = "<div>" + (d.time[i] === today ? "오늘" : WEEK[day.getDay()]) + "</div>" +
           '<div class="di">' + wmo(d.weather_code[i])[1] + "</div>" +
-          '<div class="dt">' + Math.round(d.temperature_2m_max[i]) + "° / " +
-          Math.round(d.temperature_2m_min[i]) + "°</div>";
+          '<div class="dt">' + Math.round(d.temperature_2m_max[i]) + "°</div>" +
+          '<div class="dn">' + Math.round(d.temperature_2m_min[i]) + "°</div>";
         days.appendChild(el);
       }
     }
