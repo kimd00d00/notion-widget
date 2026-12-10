@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시계 · 날씨</title>
+<!--
+  광고 없는 Notion 임베드용 시계·날씨 위젯 (파일 하나)
+
+  주소 뒤에 붙이는 설정값 (? 다음에 &로 이어 붙임):
+    view=clock   → 시계만
+    view=weather → 날씨만
+    (없으면 시계 + 날씨 둘 다)
+    lat=37.5665&lon=126.978&name=서울  → 날씨 지역 (기본: 서울)
+    theme=light | dark                → 색상 (기본: 기기 설정 따라감)
+    sec=0                             → 시계에서 초 숨기기
+
+  예) .../?view=weather&lat=35.1796&lon=129.0756&name=부산&theme=dark
+  날씨 데이터: Open-Meteo (https://open-meteo.com, API 키 불필요)
+-->
+<style>
+  :root {
+    --fg: #37352f;
+    --sub: #787774;
+    --line: rgba(55, 53, 47, 0.09);
+    --bg: #ffffff;
+  }
+  :root[data-theme="dark"] {
+    --fg: #e6e6e5;
+    --sub: #9b9a97;
+    --line: rgba(255, 255, 255, 0.1);
+    --bg: #191919;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fg: #e6e6e5;
+      --sub: #9b9a97;
+      --line: rgba(255, 255, 255, 0.1);
+      --bg: #191919;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+      "Pretendard", "Malgun Gothic", "Segoe UI", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+    padding: 16px;
+    flex-wrap: wrap;
+  }
+  .card { display: flex; flex-direction: column; align-items: center; text-align: center; }
+
+  /* 시계 */
+  .time {
+    font-size: clamp(36px, 14vw, 64px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .time .s { font-size: 0.4em; font-weight: 500; color: var(--sub); margin-left: 4px; }
+  .date { margin-top: 10px; font-size: 14px; color: var(--sub); }
+
+  /* 날씨 */
+  .now { display: flex; align-items: center; gap: 12px; }
+  .icon { font-size: 44px; line-height: 1; }
+  .temp { font-size: 44px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+  .desc { margin-top: 8px; font-size: 14px; }
+  .meta { margin-top: 4px; font-size: 13px; color: var(--sub); }
+  .days {
+    display: flex; gap: 6px; margin-top: 14px; padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .day { width: 64px; font-size: 12px; color: var(--sub); }
+  .day .di { font-size: 20px; margin: 4px 0; }
+  .day .dt { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .err { font-size: 13px; color: var(--sub); }
+</style>
+</head>
+<body>
+  <section class="card" id="clock" hidden>
+    <div class="time"><span id="hm">--:--</span><span class="s" id="ss"></span></div>
+    <div class="date" id="date"></div>
+  </section>
+
+  <section class="card" id="weather" hidden>
+    <div class="meta" id="place"></div>
+    <div class="now" style="margin-top:6px">
+      <span class="icon" id="wicon">·</span>
+      <span class="temp" id="wtemp">--°</span>
+    </div>
+    <div class="desc" id="wdesc">불러오는 중…</div>
+    <div class="meta" id="wmeta"></div>
+    <div class="days" id="wdays"></div>
+  </section>
+
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var view = q.get("view");               // clock | weather | null(둘 다)
+  var showSec = q.get("sec") !== "0";
+  var lat = parseFloat(q.get("lat")) || 37.5665;
+  var lon = parseFloat(q.get("lon")) || 126.978;
+  var name = q.get("name") || (q.get("lat") ? "" : "서울");
+  var theme = q.get("theme");
+  if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+
+  var WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+
+  /* ---------- 시계 ---------- */
+  if (view !== "weather") {
+    document.getElementById("clock").hidden = false;
+    var hm = document.getElementById("hm");
+    var ss = document.getElementById("ss");
+    var dt = document.getElementById("date");
+    function tick() {
+      var d = new Date();
+      hm.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes());
+      ss.textContent = showSec ? pad(d.getSeconds()) : "";
+      dt.textContent = d.getFullYear() + "년 " + (d.getMonth() + 1) + "월 " + d.getDate() +
+        "일 (" + WEEK[d.getDay()] + ")";
+    }
+    tick();
+    // 초 경계에 맞춰 갱신
+    setTimeout(function () { tick(); setInterval(tick, 1000); }, 1000 - (Date.now() % 1000));
+  }
+
+  /* ---------- 날씨 ---------- */
+  if (view !== "clock") {
+    document.getElementById("weather").hidden = false;
+
+    // WMO 날씨 코드 → [설명, 낮 아이콘, 밤 아이콘]
+    function wmo(code) {
+      if (code === 0) return ["맑음", "☀️", "🌙"];
+      if (code === 1) return ["대체로 맑음", "🌤️", "🌙"];
+      if (code === 2) return ["구름 조금", "⛅", "☁️"];
+      if (code === 3) return ["흐림", "☁️", "☁️"];
+      if (code === 45 || code === 48) return ["안개", "🌫️", "🌫️"];
+      if (code >= 51 && code <= 57) return ["이슬비", "🌦️", "🌧️"];
+      if (code >= 61 && code <= 67) return ["비", "🌧️", "🌧️"];
+      if (code >= 71 && code <= 77) return ["눈", "🌨️", "🌨️"];
+      if (code >= 80 && code <= 82) return ["소나기", "🌦️", "🌧️"];
+      if (code === 85 || code === 86) return ["소낙눈", "🌨️", "🌨️"];
+      if (code >= 95) return ["뇌우", "⛈️", "⛈️"];
+      return ["알 수 없음", "·", "·"];
+    }
+
+    var place = document.getElementById("place");
+    place.textContent = name;
+    place.hidden = !name;
+
+    function load() {
+      var url = "https://api.open-meteo.com/v1/forecast" +
+        "?latitude=" + lat + "&longitude=" + lon +
+        "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day" +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+        "&timezone=auto&forecast_days=4";
+      fetch(url)
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(render)
+        .catch(function () {
+          document.getElementById("wdesc").innerHTML =
+            '<span class="err">날씨 정보를 불러오지 못했습니다</span>';
+        });
+    }
+
+    function render(data) {
+      var c = data.current, d = data.daily;
+      var w = wmo(c.weather_code);
+      document.getElementById("wicon").textContent = c.is_day ? w[1] : w[2];
+      document.getElementById("wtemp").textContent = Math.round(c.temperature_2m) + "°";
+      document.getElementById("wdesc").textContent = w[0];
+      document.getElementById("wmeta").textContent =
+        "최고 " + Math.round(d.temperature_2m_max[0]) + "° · 최저 " +
+        Math.round(d.temperature_2m_min[0]) + "° · 체감 " +
+        Math.round(c.apparent_temperature) + "° · 습도 " + c.relative_humidity_2m + "%";
+
+      var days = document.getElementById("wdays");
+      days.innerHTML = "";
+      for (var i = 1; i < d.time.length; i++) {
+        var p = d.time[i].split("-");
+        var day = new Date(+p[0], +p[1] - 1, +p[2]);
+        var el = document.createElement("div");
+        el.className = "day";
+        el.innerHTML = "<div>" + WEEK[day.getDay()] + "</div>" +
+          '<div class="di">' + wmo(d.weather_code[i])[1] + "</div>" +
+          '<div class="dt">' + Math.round(d.temperature_2m_max[i]) + "° / " +
+          Math.round(d.temperature_2m_min[i]) + "°</div>";
+        days.appendChild(el);
+      }
+    }
+
+    load();
+    setInterval(load, 30 * 60 * 1000); // 30분마다 갱신
+  }
+})();
+</script>
+</body>
+</html>
